@@ -4,72 +4,52 @@
 
 #include "DefaultQueue.hpp"
 #include <coroutine>
+#include <memory>
+#include <mutex>
 
 namespace TJW
 {
-	template<typename T>
-	class MessagePushQueue
-	{
-	public:
-		class Awaiter
-		{
-		private:
-			std::shared_ptr<T> value;
-			bool isReady = false;
-			MessagePushQueue& messagePushQueue;
-			std::coroutine_handle<> handle;
-			mutable std::mutex m;
+    template<typename T>
+    class MessagePushQueue
+    {
+    public:
+        template<typename scheduler_type>
+        class Awaiter
+        {
+        private:
+            std::shared_ptr<T> value;
+            bool isReady = false;
+            mutable std::mutex m;
 
-			void setValue(std::shared_ptr<T> _value);
-		public:
-			friend class MessagePushQueue<T>;
+            MessagePushQueue& messagePushQueue;
+            scheduler_type& scheduler;
 
-			Awaiter(MessagePushQueue& _messagePushQueue);
+            std::coroutine_handle<> handle;
 
-			bool await_ready() const noexcept;
-			void await_suspend(std::coroutine_handle<> _handle) noexcept;
-			void await_resume() noexcept;
-		};
+            void setValue(std::shared_ptr<T> _value);
+        public:
+            friend class MessagePushQueue<T>;
 
-		void push(T value);
-		Awaiter getAwaiter() const;
+            Awaiter(MessagePushQueue& _messagePushQueue, scheduler_type& _scheduler);
 
-	private:
-		ThreadSafeQueue<Awaiter*> awaterQueue;
-		ThreadSafeQueue<T> dataQueue;
+            bool await_ready() const noexcept;
+            void await_suspend(std::coroutine_handle<> _handle);
+            std::shared_ptr<T> await_resume() noexcept;
+        };
 
-		void subscribe(Awaiter* awaiter);
-	};
+        void push(T value);
 
-	template<typename T>
-	inline void MessagePushQueue<T>::Awaiter::setValue(std::shared_ptr<T> _value)
-	{
-		std::lock_guard lock(m);
-		value = _value;
-		isReady = true;
-	}
+        // 需要指定调度器类型
+        template<typename scheduler_type>
+        Awaiter<scheduler_type> getAwaiter(scheduler_type& scheduler);
 
-	template<typename T>
-	inline MessagePushQueue<T>::Awaiter::Awaiter(MessagePushQueue& _messagePushQueue)
-		:messagePushQueue(_messagePushQueue),isReady(false)
-	{
+    private:
+        ThreadSafeQueue<Awaiter*> awaiterQueue;
+        ThreadSafeQueue<T> dataQueue;
 
-	}
-
-	template<typename T>
-	inline bool MessagePushQueue<T>::Awaiter::await_ready() const noexcept
-	{
-		return isReady;
-	}
-
-	template<typename T>
-	inline void MessagePushQueue<T>::Awaiter::await_suspend(std::coroutine_handle<> _handle) noexcept
-	{
-		handle = _handle;
-		messagePushQueue.subscribe(this);
-	}
-
-
+        void subscribe(Awaiter* awaiter);
+        void unsubscribe(Awaiter* awaiter);  // 添加取消订阅，防止悬空指针
+    };
 }
 
-#endif // !MESSAGEPUSHQUEUE_HPP
+#endif
