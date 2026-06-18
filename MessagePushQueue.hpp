@@ -2,7 +2,6 @@
 #ifndef MESSAGEPUSHQUEUE_HPP
 #define MESSAGEPUSHQUEUE_HPP
 
-#include "DefaultQueue.hpp"
 #include <coroutine>
 #include <memory>
 #include <mutex>

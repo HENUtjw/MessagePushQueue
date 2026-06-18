@@ -19,6 +19,7 @@ set(SOURCES
 # Collect all header files (for IDE support)
 set(HEADERS
     MessagePushQueue.hpp
+    ThreadSafeList.hpp
 )
 
 # Create executable
