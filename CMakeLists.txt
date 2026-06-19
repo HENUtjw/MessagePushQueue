@@ -20,6 +20,7 @@ set(SOURCES
 set(HEADERS
     MessagePushQueue.hpp
     ThreadSafeList.hpp
+    ThreadSafeList_test.hpp
 )
 
 # Create executable
