@@ -42,23 +42,88 @@ namespace TJW
 
 		ThreadSafeList();
 	private:
-		std::shared_ptr<Node> head_prev;
-		std::shared_ptr<Node> tail_next;
-		Coord head;
+		std::shared_ptr<Node> head;
+		std::shared_ptr<Node> tail;
 		std::mutex head_m;
-		Coord tail;
 		std::mutex tail_m;
 
-		std::optional<Coord> insert_back(Coord, T data);
+		std::shared_ptr<Node> insert_back(std::shared_ptr<Node> cur, T data);
+		std::shared_ptr<Node> insert_front(std::shared_ptr<Node> cur, T data);
+		void insert_between(
+			std::shared_ptr<Node> prev,
+			std::shared_ptr<Node> next,
+			std::shared_ptr<Node> new_node
+		);//不加锁
 	};
 
 	template<typename T>
-	inline ThreadSafeList<T>::ThreadSafeList()
-		:head_prev(std::make_shared<Node>()),tail_next(std::make_shared<Node>())
+	ThreadSafeList<T>::ThreadSafeList()
+		:head(std::make_shared<Node>()),tail(std::make_shared<Node>())
 	{
-		head_ptev->next = tail_next;
-		tial_next->prev = head_prev;
-		head.node = 
+		head->next = tail;
+		tial->prev = head;
+	}
+
+	template<typename T>
+	std::shared_ptr<typename ThreadSafeList<T>::Node> 
+		ThreadSafeList<T>::insert_back(std::shared_ptr<Node> cur, T data)
+	{
+		if (!cur){ return std::shared_ptr<Node>(); }
+
+		//创建新节点
+		auto new_data = std::make_shared<T>(std::move(data));
+		auto new_node = std::make_shared<Node>();
+		new_node->data = new_data;
+
+		//按顺序加锁
+		std::scoped_lock cur_lock(cur->m);
+		auto next = cur->next;
+		std::scoped_lock next_lock(next->m);
+
+		insert_between(cur, next, new_node);
+
+		return new_node;
+	}
+	template<typename T>
+	std::shared_ptr<typename ThreadSafeList<T>::Node> 
+		ThreadSafeList<T>::insert_front(std::shared_ptr<Node> cur, T data)
+	{
+		if (!cur){ return std::shared_ptr<Node>(); }
+
+		//创建新节点
+		auto new_data = std::make_shared<T>(std::move(data));
+		auto new_node = std::make_shared<Node>();
+		new_node->data = new_data;
+
+		while(true)
+		{
+			std::shared_ptr<Node> prev;
+			{
+				std::scoped_lock cur_lock(cur->m);
+				prev = cur->prev.lock();
+			}
+			if (!prev) { return std::shared_ptr<Node>(); }
+
+			std::scoped_lock prev_lock(prev->m);
+			auto next = prev->next;
+			if (!next || next!=cur) { continue; }
+			std::scoped_lock prev_lock(next->m);
+
+			insert_between(prev, next, new_node);
+			break;
+		}
+		return new_node;
+	}
+	template<typename T>
+	inline void ThreadSafeList<T>::insert_between(
+		std::shared_ptr<Node> prev, 
+		std::shared_ptr<Node> next, 
+		std::shared_ptr<Node> new_node)
+	{
+		new_node->next = next;
+		prev->next = new_node;
+		new_node->prev = prev;
+		next->prev = new_node;
 	}
 }
 
