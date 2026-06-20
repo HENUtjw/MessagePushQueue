@@ -14,7 +14,7 @@ namespace TJW
 	class ThreadSafeList
 	{
 	private:
-		//双向链表节点
+		//Doubly linked list node
 		struct Node
 		{
 			std::mutex m;
@@ -23,7 +23,7 @@ namespace TJW
 			std::weak_ptr<Node> prev;
 		};
 	public:
-		//坐标对象，一个节点的句柄
+		//Coordinate object, a handle to a node
 		class Coord
 		{
 		private:
@@ -36,12 +36,12 @@ namespace TJW
 			bool expired() { return node.expired(); }
 		};
 
-		//插入操作
-		std::optional<Coord> insert(Coord coord,const T& data); //在coord的后面插入
+		//insert operator
+		std::optional<Coord> insert(Coord coord,const T& data); //Insert after coord
 		Coord push_front(const T& data);
 		Coord push_back(const T& data);
 
-		//删除操作
+		//remove operator
 		void erase(Coord);
 		std::shared_ptr<T>  pop_front();
 		std::shared_ptr<T> pop_back();
@@ -57,14 +57,14 @@ namespace TJW
 			std::shared_ptr<Node> prev,
 			std::shared_ptr<Node> next,
 			std::shared_ptr<Node> new_node
-		);//不加锁
+		);//No lock
 
 		std::shared_ptr<T> erase(std::shared_ptr<Node> cur);
 		void erase(
 			std::shared_ptr<Node> prev, 
 			std::shared_ptr<Node> next, 
 			std::shared_ptr<Node> back
-		);//不加锁
+		);//No lock
 	};
 
 	template<typename T>
@@ -143,12 +143,12 @@ namespace TJW
 	{
 		if (!cur){ return std::shared_ptr<Node>(); }
 
-		//创建新节点
+		//Create a new node
 		auto new_data = std::make_shared<T>(std::move(data));
 		auto new_node = std::make_shared<Node>();
 		new_node->data = new_data;
 
-		//按顺序加锁
+		//Lock in sequence
 		std::scoped_lock cur_lock(cur->m);
 		auto next = cur->next;
 		if (!next) { return std::shared_ptr<Node>(); }
@@ -165,7 +165,7 @@ namespace TJW
 	{
 		if (!cur){ return std::shared_ptr<Node>(); }
 
-		//创建新节点
+		//Create a new node
 		auto new_data = std::make_shared<T>(std::move(data));
 		auto new_node = std::make_shared<Node>();
 		new_node->data = new_data;

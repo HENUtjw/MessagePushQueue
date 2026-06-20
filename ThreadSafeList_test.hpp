@@ -407,7 +407,6 @@ inline void test_stress() {
         remaining++;
     }
 
-    int total = pop_count + remaining;
     std::cout << "  Pushed: " << push_count << ", Popped: " << pop_count 
               << ", Remaining: " << remaining << std::endl;
     counter.check(true, "Stress test completed without crash/deadlock");
