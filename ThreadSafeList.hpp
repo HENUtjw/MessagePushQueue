@@ -29,7 +29,7 @@ namespace TJW
 		{
 		private:
 			std::weak_ptr<Node> node;
-			friend ThreadSafeList<T>;
+			friend class ThreadSafeList<T>;
 		public:
 			Coord(std::weak_ptr<Node> _node):node(_node){}
 			Coord() = default;
@@ -39,7 +39,7 @@ namespace TJW
 			Coord& operator=(const Coord&) = default;
 			Coord& operator=(Coord&&) = default;
 
-			bool expired() { return node.expired(); }
+			bool expired() const { return node.expired(); }
 		};
 
 		//insert operator

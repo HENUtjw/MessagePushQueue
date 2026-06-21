@@ -118,8 +118,7 @@ namespace TJW
     inline MessagePushQueue<T>::Awaiter<scheduler_type>::Awaiter(MessagePushQueue& _messagePushQueue, scheduler_type& _scheduler)
         :messagePushQueue(_messagePushQueue),
         scheduler(_scheduler),
-        isReady(false),
-        m(std::make_unique<std::mutex>())
+        isReady(false)
     {
 
     }
@@ -128,7 +127,7 @@ namespace TJW
     template<typename scheduler_type>
     inline MessagePushQueue<T>::Awaiter<scheduler_type>::~Awaiter()
     {
-        if(!coord.ecpired())
+        if(!coord.expired())
         {
             messagePushQueue.unsubscribe(this);
         }
@@ -147,7 +146,7 @@ namespace TJW
     inline void MessagePushQueue<T>::Awaiter<scheduler_type>::await_suspend(std::coroutine_handle<> _handle)
     {
         {
-            std::scoped_lock lock(*m);
+            std::scoped_lock lock(m);
             handle = _handle;
         }
         messagePushQueue.subscribe(this);
@@ -174,7 +173,7 @@ namespace TJW
         std::shared_ptr<AwaiterBase*> awaiter = awaiterQueue.pop_front();
         if (awaiter)
         {
-            awaiter->setValue(std::make_shared<T>(value));
+            (*awaiter)->setValue(std::make_shared<T>(value));
         }
         else
         {
@@ -189,7 +188,7 @@ namespace TJW
 
         if (data)
         {
-            awaiter->setValue(data)
+            awaiter->setValue(data);
         }
         else
         {
