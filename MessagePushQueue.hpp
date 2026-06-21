@@ -33,6 +33,7 @@ namespace TJW
         private:
             virtual void setValue(std::shared_ptr<T> _value) = 0;
             virtual void setCoord(const ThreadSafeList<AwaiterBase*>::Coord& _coord) = 0;
+            virtual ThreadSafeList<AwaiterBase*>::Coord getCoord() = 0;
         };
 
         template<typename scheduler_type>
@@ -51,6 +52,7 @@ namespace TJW
 
             void setValue(std::shared_ptr<T> _value) override;
             void setCoord(const ThreadSafeList<AwaiterBase*>::Coord& _coord) override;
+            ThreadSafeList<AwaiterBase*>::Coord getCoord() override;
         public:
             friend class MessagePushQueue<T>;
 
@@ -88,9 +90,12 @@ namespace TJW
     template<typename scheduler_type>
     void MessagePushQueue<T>::Awaiter<scheduler_type>::setValue(std::shared_ptr<T> _value)
     {
-        std::scoped_lock lock(m);
-        value = std::move(_value);
-        isReady = true;
+        {
+            std::scoped_lock lock(m);
+            value = std::move(_value);
+            isReady = true;
+        }
+        scheduler.push(handle);
     }
 
     template<typename T>
@@ -99,6 +104,13 @@ namespace TJW
     {
         std::scoped_lock lock(m);
         coord = _coord;
+    }
+
+    template<typename T>
+    template<typename scheduler_type>
+    inline ThreadSafeList<typename MessagePushQueue<T>::AwaiterBase*>::Coord MessagePushQueue<T>::Awaiter<scheduler_type>::getCoord()
+    {
+        return coord;
     }
 
     template<typename T>
@@ -116,7 +128,10 @@ namespace TJW
     template<typename scheduler_type>
     inline MessagePushQueue<T>::Awaiter<scheduler_type>::~Awaiter()
     {
-        messagePushQueue.unsubscribe(this);
+        if(!coord.ecpired())
+        {
+            messagePushQueue.unsubscribe(this);
+        }
     }
 
     template<typename T>
@@ -154,13 +169,42 @@ namespace TJW
     }
 
     template<typename T>
+    inline void MessagePushQueue<T>::push(T value)
+    {
+        std::shared_ptr<AwaiterBase*> awaiter = awaiterQueue.pop_front();
+        if (awaiter)
+        {
+            awaiter->setValue(std::make_shared<T>(value));
+        }
+        else
+        {
+            dataQueue.push_back(value);
+        }
+    }
+
+    template<typename T>
     inline void MessagePushQueue<T>::subscribe(AwaiterBase* awaiter)
     {
-        auto node = awaiterQueue.makeNode(awaiter);
-        auto coord = awaiterQueue.getCoord(node);
-        awaiter->setCoord(coord);
+        std::shared_ptr<T> data = dataQueue.pop_front();
 
-        awaiterQueue.push_back(node);
+        if (data)
+        {
+            awaiter->setValue(data)
+        }
+        else
+        {
+            auto node = awaiterQueue.makeNode(awaiter);
+            auto coord = awaiterQueue.getCoord(node);
+            awaiter->setCoord(coord);
+
+            awaiterQueue.push_back(node);
+        }
+    }
+
+    template<typename T>
+    inline void MessagePushQueue<T>::unsubscribe(AwaiterBase* awaiter)
+    {
+        awaiterQueue.erase(awaiter->getCoord());
     }
 }
 
