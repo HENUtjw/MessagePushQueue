@@ -73,6 +73,7 @@ namespace TJW
         };
 
         void push(T value);
+        void trigger();
 
         // 需要指定调度器类型
         template<typename scheduler_type>
@@ -178,6 +179,31 @@ namespace TJW
         else
         {
             dataQueue.push_back(value);
+        }
+    }
+
+    template<typename T>
+    void MessagePushQueue<T>::trigger()
+    {
+        while (true)
+        {
+            std::shared_ptr<AwaiterBase*> awaiter = awaiterQueue.pop_front();
+            if (!awaiter) break;
+
+
+            std::shared_ptr<T> data = dataQueue.pop_front();
+            if (data)
+            {
+                (*awaiter)->setValue(data);
+            }
+            else
+            {
+                auto node = awaiterQueue.makeNode(*awaiter);
+                auto coord = awaiterQueue.getCoord(node);
+                (*awaiter)->setCoord(coord);
+                awaiterQueue.push_back(node);
+                break;
+            }
         }
     }
 
