@@ -6,34 +6,68 @@
 #include <memory>
 #include <mutex>
 
+#include "ThreadSafeList.hpp"
+
 namespace TJW
 {
     template<typename T>
     class MessagePushQueue
     {
     public:
+        class AwaiterBase
+        {
+        public:
+            friend class MessagePushQueue<T>;
+            AwaiterBase() = default;
+
+            AwaiterBase(const AwaiterBase&) = delete;
+            AwaiterBase(AwaiterBase&&) = delete;
+            AwaiterBase& operator=(const AwaiterBase&) = delete;
+            AwaiterBase& operator=(AwaiterBase&&) = delete;
+
+            virtual ~AwaiterBase() = default;
+
+            virtual bool await_ready() const noexcept = 0;
+            virtual void await_suspend(std::coroutine_handle<> _handle) = 0;
+            virtual std::shared_ptr<T> await_resume() noexcept = 0;
+        private:
+            virtual void setValue(std::shared_ptr<T> _value) = 0;
+            virtual void setCoord(const ThreadSafeList<AwaiterBase*>::Coord& _coord) = 0;
+        };
+
         template<typename scheduler_type>
-        class Awaiter
+        class Awaiter:public AwaiterBase
         {
         private:
             std::shared_ptr<T> value;
             bool isReady = false;
-            mutable std::mutex m;
+            std::mutex m;
 
             MessagePushQueue& messagePushQueue;
             scheduler_type& scheduler;
+            ThreadSafeList<AwaiterBase*>::Coord coord;
 
             std::coroutine_handle<> handle;
 
-            void setValue(std::shared_ptr<T> _value);
+            void setValue(std::shared_ptr<T> _value) override;
+            void setCoord(const ThreadSafeList<AwaiterBase*>::Coord& _coord) override;
         public:
             friend class MessagePushQueue<T>;
 
             Awaiter(MessagePushQueue& _messagePushQueue, scheduler_type& _scheduler);
+            virtual ~Awaiter();
 
-            bool await_ready() const noexcept;
-            void await_suspend(std::coroutine_handle<> _handle);
-            std::shared_ptr<T> await_resume() noexcept;
+            // 删除移动
+            Awaiter(Awaiter&&) = delete;
+            Awaiter& operator=(Awaiter&&) = delete;
+
+            // 删除拷贝
+            Awaiter(const Awaiter&) = delete;
+            Awaiter& operator=(const Awaiter&) = delete;
+
+            bool await_ready() const noexcept override;
+            void await_suspend(std::coroutine_handle<> _handle) override;
+            std::shared_ptr<T> await_resume() noexcept override;
         };
 
         void push(T value);
@@ -43,12 +77,91 @@ namespace TJW
         Awaiter<scheduler_type> getAwaiter(scheduler_type& scheduler);
 
     private:
-        ThreadSafeQueue<Awaiter*> awaiterQueue;
-        ThreadSafeQueue<T> dataQueue;
+        ThreadSafeList<AwaiterBase*> awaiterQueue;
+        ThreadSafeList<T> dataQueue;
 
-        void subscribe(Awaiter* awaiter);
-        void unsubscribe(Awaiter* awaiter);  // 添加取消订阅，防止悬空指针
+        void subscribe(AwaiterBase* awaiter);
+        void unsubscribe(AwaiterBase* awaiter);  // 添加取消订阅，防止悬空指针
     };
+
+    template<typename T>
+    template<typename scheduler_type>
+    void MessagePushQueue<T>::Awaiter<scheduler_type>::setValue(std::shared_ptr<T> _value)
+    {
+        std::scoped_lock lock(m);
+        value = std::move(_value);
+        isReady = true;
+    }
+
+    template<typename T>
+    template<typename scheduler_type>
+    void MessagePushQueue<T>::Awaiter<scheduler_type>::setCoord(const ThreadSafeList<AwaiterBase*>::Coord& _coord)
+    {
+        std::scoped_lock lock(m);
+        coord = _coord;
+    }
+
+    template<typename T>
+    template<typename scheduler_type>
+    inline MessagePushQueue<T>::Awaiter<scheduler_type>::Awaiter(MessagePushQueue& _messagePushQueue, scheduler_type& _scheduler)
+        :messagePushQueue(_messagePushQueue),
+        scheduler(_scheduler),
+        isReady(false),
+        m(std::make_unique<std::mutex>())
+    {
+
+    }
+
+    template<typename T>
+    template<typename scheduler_type>
+    inline MessagePushQueue<T>::Awaiter<scheduler_type>::~Awaiter()
+    {
+        messagePushQueue.unsubscribe(this);
+    }
+
+    template<typename T>
+    template<typename scheduler_type>
+    inline bool MessagePushQueue<T>::Awaiter<scheduler_type>::await_ready() const noexcept
+    {
+        std::scoped_lock lock(m);
+        return isReady;
+    }
+
+    template<typename T>
+    template<typename scheduler_type>
+    inline void MessagePushQueue<T>::Awaiter<scheduler_type>::await_suspend(std::coroutine_handle<> _handle)
+    {
+        {
+            std::scoped_lock lock(*m);
+            handle = _handle;
+        }
+        messagePushQueue.subscribe(this);
+    }
+
+    template<typename T>
+    template<typename scheduler_type>
+    inline std::shared_ptr<T> MessagePushQueue<T>::Awaiter<scheduler_type>::await_resume() noexcept
+    {
+        std::scoped_lock lock(m);
+        return value;
+    }
+
+    template<typename T>
+    template<typename scheduler_type>
+    inline MessagePushQueue<T>::Awaiter<scheduler_type> MessagePushQueue<T>::getAwaiter(scheduler_type& scheduler)
+    {
+        return Awaiter<scheduler_type>(*this, scheduler);
+    }
+
+    template<typename T>
+    inline void MessagePushQueue<T>::subscribe(AwaiterBase* awaiter)
+    {
+        auto node = awaiterQueue.makeNode(awaiter);
+        auto coord = awaiterQueue.getCoord(node);
+        awaiter->setCoord(coord);
+
+        awaiterQueue.push_back(node);
+    }
 }
 
 #endif

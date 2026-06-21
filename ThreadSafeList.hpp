@@ -13,16 +13,17 @@ namespace TJW
 	template<typename T>
 	class ThreadSafeList
 	{
-	private:
+	public:
 		//Doubly linked list node
-		struct Node
+		class Node
 		{
+		private:
 			std::mutex m;
 			std::shared_ptr<T> data;
 			std::shared_ptr<Node> next;
 			std::weak_ptr<Node> prev;
+		friend class ThreadSafeList<T>;
 		};
-	public:
 		//Coordinate object, a handle to a node
 		class Coord
 		{
@@ -33,13 +34,24 @@ namespace TJW
 			Coord(std::weak_ptr<Node> _node):node(_node){}
 			Coord() = default;
 
+			Coord(const Coord&) = default;
+			Coord(Coord&&) = default;
+			Coord& operator=(const Coord&) = default;
+			Coord& operator=(Coord&&) = default;
+
 			bool expired() { return node.expired(); }
 		};
 
 		//insert operator
 		std::optional<Coord> insert(Coord coord,const T& data); //Insert after coord
+		std::optional<Coord> insert(Coord coord, std::shared_ptr<Node> node);
 		Coord push_front(const T& data);
+		Coord push_front(std::shared_ptr<Node> node);
 		Coord push_back(const T& data);
+		Coord push_back(std::shared_ptr<Node> node);
+
+		static std::shared_ptr<Node> makeNode(const T& data);
+		static Coord getCoord(std::shared_ptr<Node> node);
 
 		//remove operator
 		void erase(Coord);
@@ -51,8 +63,8 @@ namespace TJW
 		const std::shared_ptr<Node> head;
 		const std::shared_ptr<Node> tail;
 
-		std::shared_ptr<Node> insert_back(std::shared_ptr<Node> cur, T data);
-		std::shared_ptr<Node> insert_front(std::shared_ptr<Node> cur, T data);
+		std::shared_ptr<Node> insert_back(std::shared_ptr<Node> cur, std::shared_ptr<Node> new_node);
+		std::shared_ptr<Node> insert_front(std::shared_ptr<Node> cur, std::shared_ptr<Node> new_node);
 		void insert_between(
 			std::shared_ptr<Node> prev,
 			std::shared_ptr<Node> next,
@@ -70,24 +82,61 @@ namespace TJW
 	template<typename T>
 	std::optional<typename ThreadSafeList<T>::Coord> ThreadSafeList<T>::insert(Coord coord,const T& data)
 	{
+		std::shared_ptr<Node> new_node = makeNode(data);
+		return insert(coord, new_node);
+	}
+
+	template<typename T>
+	inline std::optional<typename ThreadSafeList<T>::Coord> ThreadSafeList<T>::insert(Coord coord, std::shared_ptr<Node> node)
+	{
 		std::shared_ptr<Node> cur_node = coord.node.lock();
-		auto res = insert_back(cur_node, data);
-		if (!res){return std::nullopt;}
+		auto res = insert_back(cur_node, node);
+		if (!res) { return std::nullopt; }
 		return Coord(res);
 	}
 
 	template<typename T>
 	typename ThreadSafeList<T>::Coord ThreadSafeList<T>::push_front(const T& data)
 	{
-		auto res = insert_back(head, data);
+		std::shared_ptr<Node> new_node = makeNode(data);
+		return push_front(new_node);
+	}
+
+	template<typename T>
+	inline ThreadSafeList<T>::Coord ThreadSafeList<T>::push_front(std::shared_ptr<Node> node)
+	{
+		auto res = insert_back(head, node);
 		return Coord(res);
 	}
 
 	template<typename T>
 	typename ThreadSafeList<T>::Coord ThreadSafeList<T>::push_back(const T& data)
 	{
-		auto res = insert_front(tail, data);
+		std::shared_ptr<Node> new_node = makeNode(data);
+		return push_back(new_node);
+	}
+
+	template<typename T>
+	inline ThreadSafeList<T>::Coord ThreadSafeList<T>::push_back(std::shared_ptr<Node> node)
+	{
+		auto res = insert_front(tail, node);
 		return Coord(res);
+	}
+
+	template<typename T>
+	inline std::shared_ptr<typename ThreadSafeList<T>::Node> ThreadSafeList<T>::makeNode(const T& data)
+	{
+		auto new_data = std::make_shared<T>(data);
+		auto new_node = std::make_shared<Node>();
+		new_node->data = new_data;
+
+		return new_node;
+	}
+
+	template<typename T>
+	inline ThreadSafeList<T>::Coord ThreadSafeList<T>::getCoord(std::shared_ptr<Node> node)
+	{
+		return Coord(node);
 	}
 
 	template<typename T>
@@ -139,14 +188,9 @@ namespace TJW
 
 	template<typename T>
 	std::shared_ptr<typename ThreadSafeList<T>::Node> 
-		ThreadSafeList<T>::insert_back(std::shared_ptr<Node> cur, T data)
+		ThreadSafeList<T>::insert_back(std::shared_ptr<Node> cur, std::shared_ptr<Node> new_node)
 	{
 		if (!cur){ return std::shared_ptr<Node>(); }
-
-		//Create a new node
-		auto new_data = std::make_shared<T>(std::move(data));
-		auto new_node = std::make_shared<Node>();
-		new_node->data = new_data;
 
 		//Lock in sequence
 		std::scoped_lock cur_lock(cur->m);
@@ -161,14 +205,9 @@ namespace TJW
 
 	template<typename T>
 	std::shared_ptr<typename ThreadSafeList<T>::Node> 
-		ThreadSafeList<T>::insert_front(std::shared_ptr<Node> cur, T data)
+		ThreadSafeList<T>::insert_front(std::shared_ptr<Node> cur, std::shared_ptr<Node> new_node)
 	{
 		if (!cur){ return std::shared_ptr<Node>(); }
-
-		//Create a new node
-		auto new_data = std::make_shared<T>(std::move(data));
-		auto new_node = std::make_shared<Node>();
-		new_node->data = new_data;
 
 		while(true)
 		{
